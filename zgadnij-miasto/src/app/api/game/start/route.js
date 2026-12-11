@@ -1,44 +1,41 @@
-import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { parseNick } from "@/lib/validation";
+import { isNickValid } from "@/lib/validation";
 import { ROUNDS_PER_GAME } from "@/lib/geo";
 
 export async function POST(req) {
-  const body = await req.json().catch(() => null);
-  const nick = parseNick(body?.nick);
-  if (!nick) {
-    return NextResponse.json({ error: "Nick musi mieć od 2 do 20 znaków." }, { status: 400 });
+  const body = await req.json();
+
+  if (!isNickValid(body.nick)) {
+    return Response.json({ error: "Nick musi mieć od 2 do 20 znaków." }, { status: 400 });
+  }
+  const nick = body.nick.trim();
+
+
+  const { data: cities } = await supabaseAdmin.rpc("pick_random_cities", { n: ROUNDS_PER_GAME });
+  if (cities === null || cities.length < ROUNDS_PER_GAME) {
+    return Response.json({ error: "Za mało miast w bazie." }, { status: 500 });
   }
 
-  const db = supabaseAdmin();
 
-  const { data: cities, error: pickError } = await db.rpc("pick_random_cities", { n: ROUNDS_PER_GAME });
-  if (pickError || !cities || cities.length < ROUNDS_PER_GAME) {
-    return NextResponse.json({ error: "Za mało miast w bazie." }, { status: 500 });
+  const { data: game } = await supabaseAdmin.from("games").insert({ nick }).select("id").single();
+  if (game === null) {
+    return Response.json({ error: "Nie udało się utworzyć gry." }, { status: 500 });
   }
 
-  const { data: game, error: gameError } = await db.from("games").insert({ nick }).select("id").single();
-  if (gameError || !game) {
-    return NextResponse.json({ error: "Nie udało się utworzyć gry." }, { status: 500 });
+
+  const rounds = [];
+  for (let i = 0; i < cities.length; i++) {
+    rounds.push({ game_id: game.id, round_number: i + 1, city_id: cities[i].id });
+  }
+  const { error } = await supabaseAdmin.from("rounds").insert(rounds);
+  if (error) {
+    await supabaseAdmin.from("games").delete().eq("id", game.id);
+    return Response.json({ error: "Nie udało się utworzyć rund." }, { status: 500 });
   }
 
-  const rows = cities.map((c, i) => ({
-    game_id: game.id,
-    round_number: i + 1,
-    city_id: c.id,
-  }));
-  const { error: roundsError } = await db.from("rounds").insert(rows);
-  if (roundsError) {
-    await db.from("games").delete().eq("id", game.id);
-    return NextResponse.json({ error: "Nie udało się utworzyć rund." }, { status: 500 });
-  }
-
-  // Do przeglądarki idzie tylko id i nazwa miasta – bez współrzędnych.
-  const first = cities[0];
-  return NextResponse.json({
+  
+  return Response.json({
     gameId: game.id,
-    round: 1,
-    totalRounds: ROUNDS_PER_GAME,
-    city: { id: first.id, name: first.name },
+    city: { id: cities[0].id, name: cities[0].name, round: 1 },
   });
 }

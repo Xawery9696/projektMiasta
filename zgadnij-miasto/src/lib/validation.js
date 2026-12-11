@@ -1,17 +1,16 @@
-import { isInPoland } from "./geo";
+import { POLAND_BOUNDS } from "./geo";
 
-export function parseNick(value) {
-  if (typeof value !== "string") return null;
-  const nick = value.trim();
-  return nick.length >= 2 && nick.length <= 20 ? nick : null;
+export function isNickValid(nick) {
+  if (typeof nick !== "string") return false;
+  const length = nick.trim().length;
+  return length >= 2 && length <= 20;
 }
 
-export function parseGuess(lat, lng) {
-  if (typeof lat !== "number" || typeof lng !== "number") return null;
-  return isInPoland(lat, lng) ? { lat, lng } : null;
-}
+export function isGuessValid(lat, lng) {
+  if (typeof lat !== "number" || typeof lng !== "number") return false;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function isUuid(value) {
-  return typeof value === "string" && UUID.test(value);
+  const southWest = POLAND_BOUNDS[0];
+  const northEast = POLAND_BOUNDS[1];
+
+  return lat >= southWest[0] && lat <= northEast[0] && lng >= southWest[1] && lng <= northEast[1];
 }

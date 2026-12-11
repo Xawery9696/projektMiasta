@@ -8,14 +8,18 @@ import { POLAND_BOUNDS } from "@/lib/geo";
 function ClickHandler({ locked, onPick }) {
   useMapEvents({
     click(e) {
-      if (!locked) onPick({ lat: e.latlng.lat, lng: e.latlng.lng });
+      if (!locked) {
+        onPick({ lat: e.latlng.lat, lng: e.latlng.lng });
+      }
     },
   });
   return null;
 }
 
+
 function FitToResult({ guess, truth }) {
   const map = useMap();
+
   useEffect(() => {
     if (guess && truth) {
       map.fitBounds(
@@ -27,6 +31,7 @@ function FitToResult({ guess, truth }) {
       );
     }
   }, [guess, truth, map]);
+
   return null;
 }
 
@@ -40,25 +45,39 @@ export default function LeafletMap({ guess, truth, locked, onPick }) {
       maxBoundsViscosity={1}
       style={{ height: "100%", width: "100%" }}
     >
-      {/* Kafelki bez nazw miast – inaczej mapa sama podpowiadałaby odpowiedź */}
-    <TileLayer
-  url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-  attribution="Tiles &copy; Esri"
-  maxNativeZoom={16}
-/>
+      {}
+      <TileLayer
+        url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+        attribution="Tiles &copy; Esri"
+        maxNativeZoom={16}
+      />
+
       <ClickHandler locked={locked} onPick={onPick} />
       <FitToResult guess={guess} truth={truth} />
+
       {guess && truth && (
-        <Polyline positions={[[guess.lat, guess.lng], [truth.lat, truth.lng]]} pathOptions={{ color: "#14232E", weight: 2, dashArray: "6 6" }} />
+        <Polyline
+          positions={[
+            [guess.lat, guess.lng],
+            [truth.lat, truth.lng],
+          ]}
+          pathOptions={{ color: "#14232E", weight: 2, dashArray: "6 6" }}
+        />
       )}
+
       {guess && (
         <CircleMarker center={[guess.lat, guess.lng]} radius={9} pathOptions={{ color: "#fff", weight: 2, fillColor: "#C8364B", fillOpacity: 1 }}>
-          <Tooltip direction="top" offset={[0, -8]}>Twój strzał</Tooltip>
+          <Tooltip direction="top" offset={[0, -8]}>
+            Twój strzał
+          </Tooltip>
         </CircleMarker>
       )}
+
       {truth && (
         <CircleMarker center={[truth.lat, truth.lng]} radius={9} pathOptions={{ color: "#fff", weight: 2, fillColor: "#0B7A75", fillOpacity: 1 }}>
-          <Tooltip direction="top" offset={[0, -8]} permanent>{truth.name}</Tooltip>
+          <Tooltip direction="top" offset={[0, -8]} permanent>
+            {truth.name}
+          </Tooltip>
         </CircleMarker>
       )}
     </MapContainer>

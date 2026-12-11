@@ -1,53 +1,51 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import EndScreen from "@/components/EndScreen";
+import StartScreen from "@/components/StartScreen";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { ROUNDS_PER_GAME } from "@/lib/geo";
 
-// Leaflet nie działa przy renderowaniu na serwerze, więc mapa ładuje się tylko w przeglądarce.
-const LeafletMap = dynamic(() => import("./LeafletMap"), {
-  ssr: false,
-  loading: () => <div className="map-loading">Ładowanie mapy…</div>,
-});
 
-// Fazy gry: "start" | "guessing" | "revealed" | "finished"
-export default function Game({ leaderboard }) {
-  const router = useRouter();
+const LeafletMap = dynamic(() => import("./LeafletMap"), { ssr: false });
+
+
+async function sendPost(url, data) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const json = await res.json();
+  if (!res.ok) {
+    throw new Error(json.error);
+  }
+  return json;
+}
+
+export default function Game() {
+
   const [phase, setPhase] = useState("start");
   const [nick, setNick] = useState("");
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [gameId, setGameId] = useState(null);
-  const [round, setRound] = useState(1);
-  const [totalRounds, setTotalRounds] = useState(5);
-  const [city, setCity] = useState(null); // { id, name }
-  const [guess, setGuess] = useState(null); // { lat, lng }
-  const [reveal, setReveal] = useState(null); // { distanceKm, score, truth }
-  const [next, setNext] = useState(null); // { id, name, round } albo null po ostatniej rundzie
+  const [city, setCity] = useState(null); 
+  const [guess, setGuess] = useState(null); 
+  const [reveal, setReveal] = useState(null);
   const [totalScore, setTotalScore] = useState(0);
-  const [results, setResults] = useState([]); // [{ city, distanceKm, score }]
+  const [results, setResults] = useState([]); 
 
-  async function call(url, payload) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error ?? "Coś poszło nie tak.");
-    return data;
-  }
-
-  async function start(e) {
+  async function startGame(e) {
     e.preventDefault();
-    setError(null);
+    setError("");
     setBusy(true);
     try {
-      const data = await call("/api/game/start", { nick });
+      const data = await sendPost("/api/game/start", { nick: nick });
       setGameId(data.gameId);
-      setRound(data.round);
-      setTotalRounds(data.totalRounds);
       setCity(data.city);
       setGuess(null);
       setReveal(null);
@@ -56,114 +54,94 @@ export default function Game({ leaderboard }) {
       setPhase("guessing");
     } catch (err) {
       setError(err.message);
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
-  async function submit() {
-    if (!gameId || !guess || !city) return;
-    setError(null);
+  async function sendGuess() {
+    setError("");
     setBusy(true);
     try {
-      const data = await call("/api/game/guess", { gameId, lat: guess.lat, lng: guess.lng });
-      setReveal({ distanceKm: data.distanceKm, score: data.score, truth: data.truth });
+      const data = await sendPost("/api/game/guess", { gameId: gameId, lat: guess.lat, lng: guess.lng });
+      const newResult = { city: data.truth.name, distanceKm: data.distanceKm, score: data.score };
+      setReveal(data);
       setTotalScore(data.totalScore);
-      setResults((r) => [...r, { city: data.truth.name, distanceKm: data.distanceKm, score: data.score }]);
-      setNext(data.next);
+      setResults([...results, newResult]);
       setPhase("revealed");
-      if (data.finished) router.refresh(); // odśwież ranking
     } catch (err) {
       setError(err.message);
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
-  function nextCity() {
-    if (!next) {
+  function goToNextRound() {
+    
+    if (reveal.next === null) {
       setPhase("finished");
       return;
     }
-    setCity({ id: next.id, name: next.name });
-    setRound(next.round);
+    setCity(reveal.next);
     setGuess(null);
     setReveal(null);
-    setNext(null);
     setPhase("guessing");
   }
 
   if (phase === "start") {
-    return (
-      <main className="shell">
-        <section className="intro">
-          <h1>Zgadnij, gdzie jest miasto</h1>
-          <p>Dostajesz nazwę polskiego miasta i klikasz na pustej mapie tam, gdzie według Ciebie leży. Pięć rund, im bliżej, tym więcej punktów.</p>
-          <form onSubmit={start} className="nick-form">
-            <label htmlFor="nick">Twój nick</label>
-            <input id="nick" value={nick} onChange={(e) => setNick(e.target.value)} minLength={2} maxLength={20} required autoComplete="nickname" />
-            <button type="submit" disabled={busy || nick.trim().length < 2}>{busy ? "Start…" : "Zacznij grę"}</button>
-          </form>
-          {error && <p role="alert" className="error">{error}</p>}
-        </section>
-        {leaderboard}
-      </main>
-    );
+    return <StartScreen nick={nick} setNick={setNick} onStart={startGame} busy={busy} error={error} />;
   }
 
   if (phase === "finished") {
-    return (
-      <main className="shell">
-        <section className="intro">
-          <h1>Koniec gry, {nick.trim()}</h1>
-          <p className="big-score">{totalScore} pkt</p>
-          <table className="table">
-            <thead><tr><th>Runda</th><th>Miasto</th><th>Odległość</th><th>Punkty</th></tr></thead>
-            <tbody>
-              {results.map((r, i) => (
-                <tr key={i}><td>{i + 1}</td><td>{r.city}</td><td>{r.distanceKm} km</td><td>{r.score}</td></tr>
-              ))}
-            </tbody>
-          </table>
-          <button onClick={() => setPhase("start")}>Zagraj jeszcze raz</button>
-        </section>
-        {leaderboard}
-      </main>
-    );
+    return <EndScreen nick={nick} totalScore={totalScore} results={results} onRestart={() => setPhase("start")} />;
   }
 
+  
   return (
-    <div className="game">
-      <header className="hud">
-        <div>
-          <span className="hud-label">Runda</span> <strong>{round}/{totalRounds}</strong>
+    <div className="flex h-dvh flex-col">
+      <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b bg-card px-4 py-2">
+        <div className="text-sm">
+          <span className="text-muted-foreground">Runda</span>{" "}
+          <strong>
+            {city.round}/{ROUNDS_PER_GAME}
+          </strong>
         </div>
-        <div className="city">{city?.name}</div>
-        <div>
-          <span className="hud-label">Punkty</span> <strong>{totalScore}</strong>
+        <h1 className="text-center font-serif text-2xl font-bold sm:text-3xl">{city.name}</h1>
+        <div className="text-right text-sm">
+          <span className="text-muted-foreground">Punkty</span> <strong>{totalScore}</strong>
         </div>
       </header>
 
-      <div className="map-wrap">
-        <LeafletMap guess={guess} truth={reveal?.truth ?? null} locked={phase === "revealed"} onPick={setGuess} />
+      <div className="relative min-h-0 flex-1">
+        <LeafletMap guess={guess} truth={reveal ? reveal.truth : null} locked={phase === "revealed"} onPick={setGuess} />
       </div>
 
-      <footer className="bar">
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t bg-card px-4 py-3">
         {phase === "guessing" && (
           <>
-            <span className="hint">{guess ? "Możesz przesunąć znacznik kolejnym kliknięciem." : "Kliknij na mapie, gdzie leży to miasto."}</span>
-            <button onClick={submit} disabled={!guess || busy}>{busy ? "Liczę…" : "Zatwierdź"}</button>
-          </>
-        )}
-        {phase === "revealed" && reveal && (
-          <>
-            <span className="result">
-              <strong>{reveal.distanceKm} km</strong> od celu, <strong>+{reveal.score} pkt</strong>
+            <span className="text-sm text-muted-foreground">
+              {guess ? "Możesz przesunąć znacznik kolejnym kliknięciem." : "Kliknij na mapie, gdzie leży to miasto."}
             </span>
-            <button onClick={nextCity}>{next ? "Następne miasto" : "Zobacz podsumowanie"}</button>
+            <Button size="lg" className="w-full sm:w-auto" onClick={sendGuess} disabled={guess === null || busy}>
+              {busy ? "Liczę…" : "Zatwierdź"}
+            </Button>
           </>
         )}
-        {error && <span role="alert" className="error">{error}</span>}
+
+        {phase === "revealed" && (
+          <>
+            <span>
+              <strong className="text-truth">{reveal.distanceKm} km</strong> od celu, <strong>+{reveal.score} pkt</strong>
+            </span>
+            <Button size="lg" className="w-full sm:w-auto" onClick={goToNextRound}>
+              {reveal.next === null ? "Zobacz podsumowanie" : "Następne miasto"}
+            </Button>
+          </>
+        )}
+
+        {error && (
+          <Alert variant="destructive" className="w-full">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
       </footer>
     </div>
   );

@@ -1,8 +1,4 @@
--- Uruchom w Supabase: SQL Editor -> New query -> wklej -> Run.
--- Dane: Poland Cities Database z Simplemaps (plik pl.csv, kolumny:
--- city, city_ascii, lat, lng, country, iso2, iso3, admin_name, capital, population, id).
 
--- 1) Tabela pod import pliku CSV (kolumny dokładnie jak w pl.csv).
 create table if not exists public.pl_cities (
   city        text,
   city_ascii  text,
@@ -13,12 +9,10 @@ create table if not exists public.pl_cities (
   iso3        text,
   admin_name  text,
   capital     text,
-  population  float8,        -- w pliku bywa pusta
+  population  float8,        
   id          bigint primary key
 );
--- Po utworzeniu: Table Editor -> pl_cities -> Insert -> Import data from CSV -> wybierz pl.csv
 
--- 2) Widok "cities", z którego korzysta gra. Zostają tylko miasta od 40 000 mieszkańców.
 create or replace view public.cities as
 select
   id::bigint                   as id,
@@ -30,9 +24,9 @@ select
 from public.pl_cities
 where population >= 40000;
 
--- Przeglądarka (klucz anon) nie może czytać współrzędnych.
+
 revoke all on public.cities from anon, authenticated;
-alter table public.pl_cities enable row level security;  -- bez polityk = anon nic nie widzi
+alter table public.pl_cities enable row level security;  
 
 create table if not exists public.games (
   id            uuid primary key default gen_random_uuid(),
@@ -54,17 +48,17 @@ create table if not exists public.rounds (
   score         int,
   guessed_at    timestamptz,
   unique (game_id, round_number),
-  unique (game_id, city_id)          -- miasta w jednej grze się nie powtarzają
+  unique (game_id, city_id)          
 );
 
 create index if not exists games_ranking_idx on public.games (total_score desc) where status = 'finished';
 
--- Tabele są dostępne tylko przez serwer (klucz service_role omija RLS).
+
 alter table public.games  enable row level security;
 alter table public.rounds enable row level security;
 revoke all on public.games, public.rounds from anon, authenticated;
 
--- Losowanie n różnych miast (REST nie umie order=random()).
+
 create or replace function public.pick_random_cities(n int)
 returns table (id bigint, name text)
 language sql
